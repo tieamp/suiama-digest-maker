@@ -1,0 +1,11 @@
+# 歌詞・音源・素材は上げない
+kashi*.json
+*_kashi.json
+*.wav
+*.mp3
+*.m4a
+*.mp4
+*.mov
+*.txt.bak
+素材/
+*.html.bak

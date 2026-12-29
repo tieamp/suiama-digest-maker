@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>ダイジェスト動画メーカー</title>
+<meta name="claude:search" content="複数のライブ動画から見どころを自動で選んでつなぎ、手で直せる。つないだ動画に、回るCD・音の波・セットリスト・歌詞・ロゴをつけて、縦長のmp4に書き出すツール。曲の音源を登録しておくと、動画の音から曲名と切り替わりの時間、歌詞の位置を自動で判別する。紺と黄色の画面で、左に完成イメージ、右に手順が並ぶ。動画編集・テロップ・ミュージックビジュアライザー。">
+<style>
+:root{color-scheme:dark;--bg:#0b1430;--pn:#15214a;--ln:#33427a;--ink:#fff;--sub:#b9c3e6;--y:#ffc81f;--yt:#0b1430;--on:#1b2a5c;--r:#ff8f80}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.6 "Zen Kaku Gothic New",sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h2{font-size:20px;font-weight:900;line-height:1.3}small,.sub{color:var(--sub);font-size:14px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:6px 18px;border:1px solid var(--ln);border-radius:8px;background:transparent;font-weight:700;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--y)}button:disabled{opacity:.45;cursor:default}
+.go{background:var(--y);color:var(--yt);border-color:var(--y)}
+input,select,textarea{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg)}
+input[type=checkbox]{width:22px;min-height:22px;accent-color:var(--y);flex:none}input[type=range]{padding:0;accent-color:var(--y)}
+:focus-visible{outline:3px solid var(--y);outline-offset:2px}[hidden]{display:none!important}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.err{color:var(--r);font-weight:700}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body>
+<style>
+header{display:flex;align-items:center;gap:16px;padding:14px max(16px,3vw);flex-wrap:wrap}header h1{font-size:22px;font-weight:900;margin-right:auto}
+nav{display:flex;border:1px solid var(--ln);border-radius:10px;overflow:hidden}nav button{border:0;border-radius:0}nav [aria-selected=true]{background:var(--y);color:var(--yt)}
+main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:28px;padding:0 max(16px,3vw) 48px;align-items:start;max-width:1320px;margin:auto}
+#left{position:sticky;top:12px}#cv{display:block;width:100%;max-height:calc(100vh - 150px);object-fit:contain;object-position:top;border-radius:10px}
+#jump{margin-top:8px}.lpb{display:grid;gap:10px;padding-top:4px}.lpb button{padding-inline:14px}.lpb .big{min-height:76px;font-size:20px;font-weight:900;line-height:1.35}.lns button{display:flex;justify-content:space-between;gap:12px;align-items:center}.lns small{flex:none;font-variant-numeric:tabular-nums}.lns .on small{color:inherit}.lns .nx{border-color:var(--y)}.fx button{min-height:38px;padding:4px 12px;font-size:14px}
+#bar{margin-top:10px;flex-wrap:nowrap}#bar button{flex:none;white-space:nowrap}#bar input{flex:1 1 0;width:0}#bar output{white-space:nowrap;font-variant-numeric:tabular-nums}
+section{background:var(--pn);border-radius:14px;padding:18px;margin-bottom:16px}section>h2{margin-bottom:10px}
+.drop{display:block;border:2px dashed var(--ln);border-radius:12px;padding:20px;text-align:center;font-weight:700;cursor:pointer}.drop:hover,.drop.on{border-color:var(--y)}.drop input{position:absolute;width:1px;height:1px;min-height:0;opacity:0;padding:0}.drop:focus-within{outline:3px solid var(--y)}.drop small{display:block;font-weight:500}
+progress{width:100%;height:12px;accent-color:var(--y)}
+.run{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--ln)}.run .adj{grid-column:2/4;display:flex;gap:8px;align-items:center;color:var(--sub);font-size:14px}.run .adj button{min-height:36px;padding:2px 12px}
+video.off{position:fixed;left:-9999px;top:0;width:320px;height:180px;pointer-events:none}section h3{font-size:16px;font-weight:900;margin:16px 0 2px}#fxg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:10px}#fxg button{padding:0 0 6px;font-size:13px;line-height:1.3;overflow:hidden;display:grid;gap:5px}#fxg canvas{width:100%;display:block}.fxr{display:grid;grid-template-columns:92px minmax(0,1fr) auto auto;gap:8px;align-items:center;padding-top:8px}.fxr button{padding:4px 12px}#fxl{margin-top:4px}
+@media(max-width:560px){#fxg{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.ln{display:flex;gap:8px;align-items:center;font-size:14px}.ln select{width:auto}.cut{border-top:1px solid var(--ln);padding:8px 0;margin-top:0}#cuts{margin-top:12px}.cut.on{background:var(--on);margin-inline:-10px;padding-inline:10px;border-radius:10px;border-color:transparent}.ch{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:12px;align-items:center;cursor:pointer}.ch canvas{width:96px;height:54px;border-radius:6px;display:block}.ch b,.ch small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ops{display:flex;gap:6px}.ops button{padding:4px 10px;min-height:38px;font-size:14px}#strip{display:block;width:100%;height:62px;margin-top:10px;border-radius:6px;touch-action:none;cursor:ew-resize}.tr{margin-top:8px;font-size:14px}.tr input{width:84px;margin-left:6px;min-height:40px}.tr button{min-height:40px;padding:4px 12px;font-size:14px}
+.lp{grid-column:1/-1}.lp summary{cursor:pointer;font-weight:700;font-size:14px;padding:6px 0;color:var(--y)}.lns{display:grid;gap:4px;max-height:260px;overflow:auto;margin-top:8px}.lns button{text-align:left;min-height:38px;padding:4px 12px;font-size:15px;font-weight:500}.lns .on{background:var(--y);color:var(--yt)}
+.ttl{grid-column:2/4;display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--sub);font-size:14px}.ttl input{flex:1 1 180px;width:auto;color:var(--ink)}.ttl button{min-height:36px;padding:2px 12px}@media(max-width:460px){.ttl{grid-column:1/-1}}
+.f{display:grid;grid-template-columns:1fr 1fr;gap:12px}.f label{font-size:14px;color:var(--sub)}.f .w{grid-column:1/-1}.ck{display:flex;gap:10px;align-items:center;padding:6px 0}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}#left{position:static}#cv{max-height:70vh}.lyon #left{position:sticky;top:0;z-index:5;background:var(--bg);padding-bottom:8px}.lyon #cv{max-height:34vh}.lyon #jump{display:none}}@media(max-width:460px){.ch{grid-template-columns:72px minmax(0,1fr)}.ch canvas{width:72px;height:41px}.ops{grid-column:1/-1}.f{grid-template-columns:minmax(0,1fr)}.run{grid-template-columns:78px minmax(0,1fr) auto}}
+</style>
+<header><h1 id="gname">ダイジェスト動画メーカー</h1><nav role="tablist"><button id="t1" role="tab" aria-selected="true">動画を作る</button><button id="t2" role="tab" aria-selected="false">曲の登録</button></nav></header>
+<main id="make">
+ <div id="left"><canvas id="cv" width="1080" height="1350" aria-label="完成イメージ"></canvas>
+  <div id="bar" class="row"><button id="play" disabled>再生</button><input id="seek" type="range" min="0" max="1" step="0.01" value="0" disabled aria-label="再生位置"><output id="now">見本</output></div>
+  <div class="row" id="jump"><button id="b5" disabled>5秒戻す</button><button id="f5" disabled>5秒送る</button></div></div>
+ <div>
+  <section id="nly" hidden><h2>歌詞ファイルを読み込む</h2><p class="sub">最初の1回だけ、社内で受け取った歌詞ファイルを選んでください。次からは、曲に合わせて歌詞が自動で出ます。</p><button id="lf" class="go" style="margin-top:10px">歌詞ファイルを選ぶ</button><input id="fl" type="file" hidden></section><p id="lfm" class="sub"></p>
+  <section><h2>ダイジェスト動画</h2><label class="drop" id="dv"><input id="fv" type="file" accept="video/*,.mov,.mp4" multiple><span id="fvn">動画を選ぶ、またはここに置く</span><small>何本でも一度に選べます。2本以上なら、見どころを自動で選んでつなぎます</small></label><input id="fv2" type="file" accept="video/*,.mov,.mp4" multiple hidden><button id="addf" hidden style="margin-top:10px">動画を追加する</button>
+   <div id="an" hidden><p id="anm" class="sub" style="margin-top:10px"></p><progress id="anp" max="1" value="0"></progress></div><p id="ver" class="err"></p></section>
+  <section id="cutS" hidden><h2>カット</h2><div class="row"><label class="ln">できあがりの長さ <select id="len"><option value="30">30秒</option><option value="45">45秒</option><option value="60" selected>1分</option><option value="90">1分30秒</option><option value="138">2分20秒以内</option><option value="180">3分</option></select></label><button id="auto" class="go">自動でカットする</button><button id="undo" disabled>元に戻す</button></div>
+   <div id="cuts"></div><p id="cm" class="sub"></p><div class="row" style="margin-top:10px"><select id="more" aria-label="カットを足す" style="width:auto;max-width:100%"></select><output id="tot" class="sub"></output></div></section>
+  <section><h2>セットリスト</h2><p id="rn" class="sub">動画を選ぶと、ここに曲が並びます。</p><div id="runs"></div><div class="row" style="margin-top:10px"><button id="add" disabled>いまの位置に曲を足す</button><button id="again" disabled>もう一度判別する</button></div></section>
+  <section><h2>光の演出</h2><div class="row"><label class="ln">曲のつなぎ目 <select id="fxj"><option value="none">なし</option><option value="auto" selected>おまかせ</option></select></label><label class="ln">強さ <input id="fxp" type="range" min="0.3" max="1.4" step="0.1" value="1" style="width:130px"></label></div>
+   <h3>好きな所に入れる</h3><p id="fxn" class="sub"></p><div id="fxg"></div><div id="fxl"></div>
+   <div class="row" style="margin-top:12px"><button id="fxb" disabled>音に合わせて自動で入れる</button><label class="ln">量 <select id="fxd"><option value="12">少なめ</option><option value="7" selected>ふつう</option><option value="4">多め</option></select></label><button id="fxc" disabled>全部消す</button></div></section>
+  <section><h2>文字と見た目</h2><div class="f">
+   <label>日付<input id="date" type="date"></label><label>会場<input id="venue" placeholder="会場名"></label><label class="w">イベント名<input id="event" placeholder="イベント名"></label></div>
+   <label class="ln" style="margin-top:12px">下の動き <select id="mot"><option value="candy" selected>お菓子のパレード</option><option value="hearts">ハートの音量バー</option><option value="cloud">もこもこ雲</option><option value="bubble">ふわふわシャボン玉</option><option value="wave">光の波</option></select></label>
+   <label class="ck"><input id="lyr" type="checkbox" checked>歌詞を表示する</label>
+   <label class="ck"><input id="crop" type="checkbox" checked>元の動画に入っているロゴと曲名を隠す（少し拡大します）</label></section>
+  <section><h2>書き出し</h2><p class="sub">縦長のmp4になります。書き出し中は、このタブを開いたままにしてください。</p><label class="ln" style="margin-top:10px">画質 <select id="q"><option value="max">最高画質 4K</option><option value="high" selected>高画質</option><option value="std">軽め</option></select></label><div class="row" style="margin-top:10px"><button id="exp" class="go" disabled>動画を書き出す</button><button id="stop" hidden>中止</button><button id="save" class="go" hidden>保存する</button></div>
+   <div id="ex" hidden><p id="exm" style="margin-top:10px"></p><progress id="exp2" max="1" value="0"></progress></div><p id="eer" class="err"></p></section>
+ </div></main>
+<style>
+#lib{display:block}#lib .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+#songs{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}.sg{background:var(--pn);border-radius:12px;padding:12px;display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;align-items:start}
+#songs h3{grid-column:1/-1;font-size:17px;font-weight:900;margin:10px 0 0}.sg canvas{width:76px;height:76px;border-radius:50%}.sg b{display:block;line-height:1.35;overflow-wrap:anywhere}.sg p{font-size:14px;color:var(--sub)}.sg p i{font-style:normal;color:var(--y);font-weight:700}
+dialog{border:0;border-radius:16px;background:var(--pn);color:var(--ink);width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 32px);padding:20px;overflow:auto}dialog::backdrop{background:rgba(3,6,18,.75)}
+dialog h3{font-size:17px;font-weight:900;margin:18px 0 6px}#ls{list-style:none;margin:10px 0;padding:0;max-height:300px;overflow:auto;border:1px solid var(--ln);border-radius:10px}#ls li{display:grid;grid-template-columns:74px minmax(0,1fr) auto;gap:8px;align-items:center;padding:4px 10px;cursor:pointer}#ls li button{min-height:32px;padding:0 10px}#ls li.on{background:var(--y);color:var(--yt);font-weight:700}#ls time{font-variant-numeric:tabular-nums}
+@media(max-width:700px){#lib .two{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main id="lib" hidden>
+ <div class="two"><section><h2>音源をまとめて登録</h2><label class="drop" id="da"><input id="fa" type="file" multiple><span>音源を選ぶ（何曲でも一度に）</span><small>ファイル名を見て、下の曲に自動で結びつけます。音源はこのパソコンの中だけで使います</small></label><div id="im" hidden><p id="imm" style="margin-top:10px"></p><progress id="imp" max="1" value="0"></progress></div><p id="ime" class="err"></p></section>
+ <section><h2>登録した内容の控え</h2><p class="sub">登録はこのブラウザに残ります。控えを保存しておくと、別のパソコンや、ブラウザの記録を消した後でも戻せます。</p><div class="row" style="margin-top:10px"><button id="bk">控えを保存</button><button id="rs">控えから戻す</button><input id="fr" type="file" hidden></div><p id="bkm" class="sub"></p></section></div>
+ <div class="row" style="margin:4px 0 12px"><h2 style="margin-right:auto">曲の一覧</h2><button id="new">曲を手で足す</button></div><div id="songs"></div></main>
+<dialog id="dl"><div class="row"><h2 style="margin-right:auto">曲の内容</h2><button id="dc">閉じる</button></div>
+ <h3>曲名</h3><input id="st" aria-label="曲名"><div class="row" style="margin-top:12px"><button id="ja">ジャケットを選ぶ</button><button id="au">音源を選ぶ</button><span id="sa" class="sub"></span><input id="fj" type="file" accept="image/*" hidden><input id="fs" type="file" hidden></div>
+ <h3>歌詞</h3><p class="sub">1行に出したい長さで改行して貼り付けます。時間つきの歌詞（[00:12.34] の形）なら、そのまま使えます。</p><textarea id="lt" rows="6" aria-label="歌詞" style="margin-top:8px"></textarea>
+ <h3>歌詞のタイミング</h3><p class="sub">最初の1回だけ、曲を流しながら歌い出しに合わせてボタン（またはスペースキー）を押します。次のライブからは自動で合います。</p>
+ <div class="row" style="margin-top:8px"><button id="ab5">5秒戻す</button><button id="sp">曲を流す</button><button id="af5">5秒送る</button><button id="tap" class="go" disabled>この行を歌い始めた</button><button id="gap" disabled>歌詞を消す（間奏）</button><button id="un">1つ戻す</button></div><audio id="ad" controls style="width:100%;margin-top:10px"></audio><ol id="ls"></ol>
+ <div class="row"><button id="del" style="color:var(--r)">この曲を削除</button><span id="dm" class="sub"></span></div></dialog>
+<script type="module" src="app.js"></script></body></html>
