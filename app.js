@@ -416,8 +416,10 @@ const needLy = () => { $('nly').hidden = songs.some(s => s.text); };
 
 /* ---------- 画面の切り替えと初期化 ---------- */
 const tab = m => { $('make').hidden = !m; $('lib').hidden = m; $('t1').setAttribute('aria-selected', m); $('t2').setAttribute('aria-selected', !m); pause(); paint(); }; $('t1').onclick = () => tab(true); $('t2').onclick = () => tab(false);
-const keep = ['date', 'venue', 'event', 'lyr', 'crop', 'len', 'q', 'fxj', 'fxd', 'fxp', 'mot']; try { const o = JSON.parse(localStorage.getItem(GROUP.key + '-digest-info') || '{}'); keep.forEach(k => { if (k in o) $(k)[$(k).type === 'checkbox' ? 'checked' : 'value'] = o[k]; }); } catch {}
-if (!$('date').value) { const d = new Date(); $('date').value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+const keep = ['date', 'venue', 'event', 'lyr', 'crop', 'len', 'q', 'fxj', 'fxd', 'fxp', 'mot']; try { const o = JSON.parse(localStorage.getItem(GROUP.key + '-digest-info') || '{}'); keep.forEach(k => { if (k in o && k !== 'date') $(k)[$(k).type === 'checkbox' ? 'checked' : 'value'] = o[k]; }); } catch {}
+/* 日付は、開くたびに今日にする（前に入れた日付は引き継がない）。開いたまま日をまたいだときも、手で変えていなければ今日に直す */
+let dateSet = false; const today = () => { const d = new Date(); $('date').value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+today(); $('date').addEventListener('input', () => { dateSet = true; }); document.addEventListener('visibilitychange', () => { if (!document.hidden && !dateSet && !busy) { today(); paint(); } });
 let ft; keep.forEach(k => $(k).addEventListener('input', () => { try { localStorage.setItem(GROUP.key + '-digest-info', JSON.stringify(Object.fromEntries(keep.map(i => [i, $(i).type === 'checkbox' ? $(i).checked : $(i).value])))); } catch {} fonts(); paint(); }));
 /* キャンバスで使う前に、使う文字のフォントを読む */
 async function fonts() { const s = songs.map(x => x.title + (x.text || '')).join('') + runs.map(r => titleOf(r) || '').join('') + $('venue').value + $('event').value + blank.title + '会場名イベント名歌詞はここに出ます', k = [...new Set(s)].join(''); if (k === ft) return; ft = k; try { await Promise.all([document.fonts.load(`40px "${TH.titleFont}"`, k), document.fonts.load(`900 40px "${TH.textFont}"`, k), document.fonts.load(`800 38px "${TH.lyricFont}"`, k)]); } catch {} paint(); }
