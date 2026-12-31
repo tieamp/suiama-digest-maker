@@ -2,8 +2,9 @@ import * as MB from './mediabunny.js';
 import { FLARES, makeFlare } from './flare.js';
 import { GROUP } from './group.js';
 import { createDesign } from './design.js';
-/* ツールの版。直して公開するたびに番号と日付を変える（曲を足したときの group.js の version とは別） */
-const VER = '1.3', VDAY = '2026/12/31';
+/* ツールの版。直して公開するたびに番号と日付を変える（曲を足したときの group.js の version とは別）。
+   同じ番号を version.json と、index.html の app.js?v= にも入れる */
+const VER = '1.4', VDAY = '2026/12/31';
 const $ = s => document.getElementById(s), W = GROUP.size.width, H = GROUP.size.height, VH = GROUP.size.video, FPS = 30, NB = 48, C = GROUP.colors, CN = C.length, TH = GROUP.theme, Y = TH.accent, TAU = Math.PI * 2, MR = 11025 / 512;
 const cl = x => Math.max(0, Math.min(1, x)), eo = x => 1 - Math.pow(1 - cl(x), 3), mmss = t => { t = Math.max(0, t); return Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0'); };
 const parseT = s => { const m = String(s).trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/); return m ? (+m[1] || 0) * 60 + +m[2] : NaN; };
@@ -161,6 +162,15 @@ async function keepWork() {
   if (!srcs.length || !cuts.length || saving || work) return; const p = pack(), j = JSON.stringify(p); if (j === wasWork) return; saving = true;
   try { const d = { ...JSON.parse(j), T, len: total(), at: Date.now() }, h = srcs.map(S => hands.get(S.file) || null); try { await tx('meta', 'readwrite', s => s.put({ ...d, hands: h }, 'work')); } catch { await tx('meta', 'readwrite', s => s.put(d, 'work')); } wasWork = j; } catch {} saving = false;
 }
+/* ブラウザに古い版が残っていたら、新しい版に入れ替える。動画を開いているときは勝手に切り替えず、押してもらう */
+async function renew(go) {
+  if (!/^http/.test(location.protocol) || busy) return; try {
+    const v = (await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json()).version; if (!v || v === VER) return;
+    if (!go && (srcs.length || sessionStorage.getItem(GROUP.key + '-renew') === v)) { if (!$('renew')) { const b = document.createElement('button'); b.id = 'renew'; b.textContent = `新しい版（v${v}）に更新する`; b.onclick = () => renew(true); $('gname').append(' ', b); } return; }
+    if (srcs.length) await keepWork(); sessionStorage.setItem(GROUP.key + '-renew', v); await Promise.all([location.href.split('#')[0], './', 'app.js?v=' + v, 'design.js', 'flare.js', 'group.js', 'match.js', 'songs.json', 'logo.png', 'demo.jpg'].map(u => fetch(u, { cache: 'reload' }).then(q => q.blob()).catch(() => {}))); location.reload();
+  } catch {}
+}
+setTimeout(() => renew(), 0); document.addEventListener('visibilitychange', () => { if (!document.hidden) renew(); });
 setInterval(() => { if (!busy) keepWork(); }, 1200); addEventListener('pagehide', keepWork); document.addEventListener('visibilitychange', () => { if (document.hidden) keepWork(); });
 /* 動画を調べた結果。次に開くときに待たなくて済む。いま使っている動画の分だけ残す */
 async function keepAn() {
