@@ -2,6 +2,8 @@ import * as MB from './mediabunny.js';
 import { FLARES, makeFlare } from './flare.js';
 import { GROUP } from './group.js';
 import { createDesign } from './design.js';
+/* ツールの版。直して公開するたびに番号と日付を変える（曲を足したときの group.js の version とは別） */
+const VER = '1.3', VDAY = '2026/12/31';
 const $ = s => document.getElementById(s), W = GROUP.size.width, H = GROUP.size.height, VH = GROUP.size.video, FPS = 30, NB = 48, C = GROUP.colors, CN = C.length, TH = GROUP.theme, Y = TH.accent, TAU = Math.PI * 2, MR = 11025 / 512;
 const cl = x => Math.max(0, Math.min(1, x)), eo = x => 1 - Math.pow(1 - cl(x), 3), mmss = t => { t = Math.max(0, t); return Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0'); };
 const parseT = s => { const m = String(s).trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/); return m ? (+m[1] || 0) * 60 + +m[2] : NaN; };
@@ -25,7 +27,7 @@ const ALIAS = GROUP.alias || {};
 function findSong(nm) { let k = key(nm); for (const a in ALIAS) if (k.startsWith(a)) k = key(ALIAS[a]); return songs.find(s => key(s.title) === k) || songs.filter(s => key(s.title).length > 3 && k.startsWith(key(s.title))).sort((a, b) => key(b.title).length - key(a.title).length)[0]; }
 let logo;
 /* 文字の書体と、ツール画面の色・名前を設定から入れる */
-{ const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?' + [TH.titleFont, TH.textFont + ':wght@500;700;900', TH.lyricFont + ':wght@400;700;800'].map(f => 'family=' + f.replace(/ /g, '+')).join('&') + '&display=swap'; document.head.append(l); for (const k in GROUP.screen) document.documentElement.style.setProperty('--' + k, GROUP.screen[k]); $('gname').textContent = GROUP.name + ' ダイジェスト動画メーカー'; [...$('q').options].forEach(o => { const m = o.value === 'max' ? 2 : 1; o.textContent += `（${W * m}×${H * m}）`; }); cvSize(); }
+{ const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?' + [TH.titleFont, TH.textFont + ':wght@500;700;900', TH.lyricFont + ':wght@400;700;800'].map(f => 'family=' + f.replace(/ /g, '+')).join('&') + '&display=swap'; document.head.append(l); for (const k in GROUP.screen) document.documentElement.style.setProperty('--' + k, GROUP.screen[k]); $('gname').textContent = GROUP.name + ' ダイジェスト動画メーカー'; { const v = document.createElement('small'); v.id = 'ver0'; v.textContent = `v${VER}（${VDAY}）`; $('gname').append(' ', v); } [...$('q').options].forEach(o => { const m = o.value === 'max' ? 2 : 1; o.textContent += `（${W * m}×${H * m}）`; }); cvSize(); }
 function cvSize() { $('cv').width = W; $('cv').height = H; }
 
 /* ---------- 盤面 ---------- */
