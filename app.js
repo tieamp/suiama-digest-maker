@@ -107,11 +107,12 @@ $('seek').oninput = e => go(+e.target.value);
 const lock = on => { busy = on; for (const i of ['play', 'seek', 'b5', 'f5', 'add', 'again', 'exp', 'auto', 'more', 'addf', 'q', 'fxb', 'fxc']) $(i).disabled = on || !cuts.length; $('undo').disabled = on || !past.length; $('fv').disabled = on; $('fxc').disabled = on || !fx.length; document.querySelectorAll('#fxg button').forEach(b => b.disabled = on || !cuts.length); };
 const an = (m, p) => { $('an').hidden = false; $('anm').textContent = m; $('anp').value = p || 0; $('anp').hidden = p == null; };
 
-async function loadSrc(file, prog) {
+async function loadSrc(file, prog, old) {
   const bad = m => Error(`「${file.name}」：${m}`), inp = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS }); let v, a; try { v = await inp.getPrimaryVideoTrack(); a = await inp.getPrimaryAudioTrack(); } catch { throw bad('動画として読めませんでした'); }
   if (!v) throw bad('映像が入っていません'); if (!await v.canDecode()) throw bad('このパソコンでは開けない形式です。mp4（H.264）で書き出し直すと使えます'); if (a && !await a.canDecode()) a = null;
   const dur = Math.min(await v.computeDuration(), 1800), n = Math.max(1, Math.floor(dur * FPS)), S = { file, name: file.name.replace(/\.[^.]+$/, ''), inp, v, a, dur, n, w: v.displayWidth, h: v.displayHeight, segs: [], man: {}, ly: {}, guess: null, gain: 1, feat: null, bars: new Float32Array(n * NB), loud: new Float32Array(Math.ceil(dur * 10) + 1).fill(-60), on: new Float32Array(Math.ceil(dur * 43) + 2) };
-  if (a) {
+  if (old && old.dur === dur) { for (const k of ['bars', 'loud', 'on', 'feat']) S[k] = old[k]; } else old = null;
+  if (a && !old) {
     const rate = a.sampleRate, pcm = new Float32Array(Math.ceil(dur * rate)); for await (const { buffer, timestamp } of guard(new MB.AudioBufferSink(a).buffers(0, dur), 20000, '音の読み込みが止まりました')) { const m = mono(buffer), o = Math.round(timestamp * rate); for (let i = Math.max(0, -o); i < m.length && o + i < pcm.length; i++) pcm[o + i] = m[i]; prog(timestamp / dur * .35); }
     const lo = await resample(pcm, rate, 11025); S.bars = await bars(await resample(pcm, rate, 22050), 22050, n); let pe = 0;
     for (let i = 0; i < S.loud.length; i++) { let e = 0, k = 0; for (let j = Math.floor(i * 1102.5); j < (i + 1) * 1102.5 && j < lo.length; j++, k++) e += lo[j] * lo[j]; S.loud[i] = 10 * Math.log10(e / Math.max(1, k) + 1e-7); }
@@ -124,7 +125,7 @@ async function loadSrc(file, prog) {
   /* 再生用。画面の外に置き、読み込みの合図が来ない端末では少し流して起こす */
   const el = S.el = document.createElement('video'); el.playsInline = true; el.muted = true; el.preload = 'auto'; el.setAttribute('playsinline', ''); el.className = 'off'; document.body.append(el); S.url = URL.createObjectURL(file);
   await late(new Promise((r, j) => { el.onloadeddata = r; el.onerror = () => j(bad('このブラウザでは再生できない形式です。mp4（H.264）で書き出し直すと使えます')); el.src = S.url; el.load(); setTimeout(() => { if (el.readyState < 2) el.play().then(() => el.pause()).catch(() => {}); }, 1500); }), 25000, bad('動画の読み込みが止まりました。ページを開き直してもう一度お試しください').message); el.onerror = null; el.muted = false;
-  try { /* 区切りのコマだけを読むので速い */
+  if (old) { S.lum = old.lum; S.mot = old.mot; S.slow = old.slow; const b = await createImageBitmap(old.th); tc.drawImage(b, 0, 0); b.close(); } else try { /* 区切りのコマだけを読むので速い */
     const ps = new MB.EncodedPacketSink(v), at = []; for (let k = 0; k < cnt; k++) { const q = await late(ps.getKeyPacket(Math.min(dur - .05, k * S.step + .5)), 15000, 'x'); at.push(q ? Math.max(0, q.timestamp) : 0); } const u = [...new Set(at)]; let k = 0, n = 0;
     for await (const f of guard(new MB.VideoSampleSink(v).samplesAtTimestamps(u), 12000, 'x')) { const t = u[k++]; while (n < cnt && at[n] === t) { if (f) one((x, a, b) => f.draw(x, ...c, a, b, 96, 54), n); n++; } f?.close(); }
   } catch (e) { S.slow = true; prev = null; for (let k = 0; k < cnt; k++) { const t = Math.min(dur - .05, k * S.step + .2); await late(new Promise(r => { el.onseeked = r; el.currentTime = t; }), 12000, bad('映像の読み込みが止まりました').message); one((x, a, b) => x.drawImage(el, ...c, a, b, 96, 54), k); } el.onseeked = null; }
@@ -132,18 +133,70 @@ async function loadSrc(file, prog) {
 }
 const recog = (S, p) => { const lib = songs.filter(s => s.feat); return S.feat && lib.length ? ask({ kind: 'match', live: S.feat, songs: lib.map(s => ({ id: s.id, feat: s.feat })) }, p) : Promise.resolve([]); };
 const ends = (g, d) => g.map((s, i) => ({ ...s, end: i + 1 < g.length ? g[i + 1].t : d }));
-async function openVideos(files, more = false) {
+async function openVideos(files, more = false, back = null) {
+  if (busy) return; if (!more && work && files.length) { const F = await alike(files, back || work); if (F) { back ||= work; files = F; } else if (back) back = null; }
   files = files.filter(f => /^video\//.test(f.type) || /\.(mov|mp4|m4v|webm|mkv)$/i.test(f.name)); if (busy || !files.length) return; pause(); $('ver').textContent = ''; $('save').hidden = $('ex').hidden = true;
   more = more && srcs.length > 0; if (more && solo && runs.some(r => r.id)) srcs[0].segs = ends(runs.flatMap(r => r.segs.map(s => ({ t: s.t, id: r.id, off: s.off }))), srcs[0].dur); if (!more) { srcs.forEach(s => { s.el.pause(); s.el.removeAttribute('src'); s.el.remove(); URL.revokeObjectURL(s.url); }); srcs = []; cuts = []; fx = []; past = []; nud = {}; ttl = {}; T = 0; } lock(true); const err = [], had = srcs.length;
-  files.sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name, 'ja', { numeric: true }));
-  try { for (const [i, f] of files.entries()) { const say = p => an(`${files.length > 1 ? `${i + 1} / ${files.length}本目　` : ''}${f.name} を調べています　${Math.round(p * 100)}%`, (i + p) / files.length); say(0); try { const S = await loadSrc(f, say); try { S.segs = ends(await recog(S, p => say(.8 + p * .2)), S.dur); } catch (e) { S.note = e.message; } if (S.note) err.push(`「${f.name}」：${S.note}。曲名は「セットリスト」で選んでください`); S.ly = lyAll()[fkey(f)] || {}; srcs.push(S); } catch (e) { document.querySelectorAll('video.off').forEach(v => { if (!srcs.some(s => s.el === v)) v.remove(); }); err.push(e.message.startsWith('「') ? e.message : `「${f.name}」：${e.message || e}`); } } } catch (e) { err.push(String(e.message || e)); }
+  if (!back) files.sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name, 'ja', { numeric: true }));
+  try { for (const [i, f] of files.entries()) { const say = p => an(`${files.length > 1 ? `${i + 1} / ${files.length}本目　` : ''}${f.name} を調べています　${Math.round(p * 100)}%`, (i + p) / files.length); say(0); try { const w = back?.files[i], old = back && await tx('meta', 'readonly', s => s.get('an|' + w.key)).catch(() => null), S = await loadSrc(f, say, old); try { if (w) Object.assign(S, { segs: w.segs, man: w.man, guess: w.guess }); else S.segs = ends(await recog(S, p => say(.8 + p * .2)), S.dur); } catch (e) { S.note = e.message; } if (S.note) err.push(`「${f.name}」：${S.note}。曲名は「セットリスト」で選んでください`); S.ly = lyAll()[fkey(f)] || w && lyAll()[w.key] || {}; srcs.push(S); } catch (e) { document.querySelectorAll('video.off').forEach(v => { if (!srcs.some(s => s.el === v)) v.remove(); }); err.push(e.message.startsWith('「') ? e.message : `「${f.name}」：${e.message || e}`); } } } catch (e) { err.push(String(e.message || e)); }
   const mid = srcs.map(s => { const a = [...s.loud].sort((x, y) => x - y); return a[Math.floor(a.length * .7)]; }), av = mid.reduce((a, b) => a + b, 0) / (mid.length || 1); srcs.forEach((s, i) => { s.gain = Math.max(.5, Math.min(2, Math.pow(10, (av - mid[i]) / 20))); });
   $('fvn').textContent = srcs.length ? `${srcs.length}本の動画を読み込みました` : '動画を選ぶ、またはここに置く'; $('ver').textContent = err.join('　'); $('cutS').hidden = !srcs.length; $('addf').hidden = !srcs.length;
   $('more').textContent = ''; $('more').append(new Option('カットを足す', '')); srcs.forEach((s, i) => $('more').append(new Option(s.name + ' から', i)));
+  if (back && srcs.length === back.files.length) { restore(back); lock(false); go(Math.min(back.T || 0, Math.max(0, total() - .02))); an('前回の続きを開きました。', null); if (result) showDone(); keepAn(); return; }
+  if (back) { srcs.forEach(s => { s.el.remove(); URL.revokeObjectURL(s.url); }); srcs = []; $('cutS').hidden = $('addf').hidden = $('an').hidden = true; $('fvn').textContent = '動画を選ぶ、またはここに置く'; lock(false); paint(); return; }
+  if (srcs.length) { hideWork(); keepAn(); }
   if (srcs.length) { if (srcs.length === 1) { cuts = [{ s: 0, in: 0, out: srcs[0].dur }]; solo = true; sel = 0; sync(); told(); } else if (srcs.length > had) { auto(); } } else $('an').hidden = true;
   lock(false); if (cuts.length) go(0); else paint();
 }
 function told() { const ok = runs.filter(r => r.id).length, ng = runs.length - ok; an(ok ? `${ok}曲を判別しました。${ng ? `わからない所が${ng}つあります。「セットリスト」で曲を選んでください。` : '違っていたら、下で直せます。'}` : '登録した音源と合う曲が見つかりませんでした。「セットリスト」で曲を選んでください。', null); }
+
+/* ---------- 作業の自動保存 ---------- */
+/* カット、曲名、光などを、変わるたびにこのブラウザへ残す。ページが落ちても、同じ動画を開けば続きから始められる。
+   work: 前回の作業（まだ再開していないもの）。動画そのものは残さず、Chrome では場所だけを覚える */
+let work = null, wasWork = '', saving = false; const hands = new WeakMap();
+const pack = () => ({ cuts, solo, sel, fx: fx.map(({ s, q, type }) => ({ s, q, type })), ttl, nud, runs: solo ? runs : null, date: dateSet ? $('date').value : '', files: srcs.map(S => ({ key: fkey(S.file), name: S.file.name, dur: S.dur, segs: S.segs, man: S.man, guess: S.guess })) });
+async function keepWork() {
+  if (!srcs.length || !cuts.length || saving || work) return; const p = pack(), j = JSON.stringify(p); if (j === wasWork) return; saving = true;
+  try { const d = { ...JSON.parse(j), T, len: total(), at: Date.now() }, h = srcs.map(S => hands.get(S.file) || null); try { await tx('meta', 'readwrite', s => s.put({ ...d, hands: h }, 'work')); } catch { await tx('meta', 'readwrite', s => s.put(d, 'work')); } wasWork = j; } catch {} saving = false;
+}
+setInterval(() => { if (!busy) keepWork(); }, 1200); addEventListener('pagehide', keepWork); document.addEventListener('visibilitychange', () => { if (document.hidden) keepWork(); });
+/* 動画を調べた結果。次に開くときに待たなくて済む。いま使っている動画の分だけ残す */
+async function keepAn() {
+  try { const on = new Set(srcs.map(S => 'an|' + fkey(S.file))), all = await tx('meta', 'readonly', s => s.getAllKeys()) || []; for (const k of all) if (String(k).startsWith('an|') && !on.has(k)) await tx('meta', 'readwrite', s => s.delete(k));
+    for (const S of srcs) { const k = 'an|' + fkey(S.file); if (all.includes(k)) continue; const th = await new Promise(r => S.th.toBlob(r, 'image/jpeg', .85)); await tx('meta', 'readwrite', s => s.put({ dur: S.dur, bars: S.bars, loud: S.loud, on: S.on, feat: S.feat, lum: S.lum, mot: S.mot, slow: S.slow, th }, k)); } } catch {}
+}
+/* 前回と同じ動画かを確かめ、前回の順に並べる。iPhone は選ぶたびに名前や大きさが変わることがあるので、合わなければ長さで見分ける */
+async function alike(files, w) {
+  files = files.filter(f => /^video\//.test(f.type) || /\.(mov|mp4|m4v|webm|mkv)$/i.test(f.name)); if (files.length !== w.files.length) return null; const left = [...files], out = w.files.map(x => { const i = left.findIndex(f => fkey(f) === x.key); return i < 0 ? null : left.splice(i, 1)[0]; }); if (!left.length) return out;
+  const len = await Promise.all(left.map(async f => { try { const p = new MB.Input({ source: new MB.BlobSource(f), formats: MB.ALL_FORMATS }); return Math.min(1800, await (await p.getPrimaryVideoTrack()).computeDuration()); } catch { return -9; } }));
+  for (const [k, x] of w.files.entries()) if (!out[k]) { const i = len.findIndex(d => Math.abs(d - x.dur) < .08); if (i < 0) return null; out[k] = left.splice(i, 1)[0]; len.splice(i, 1); } return out;
+}
+function restore(w) {
+  ({ cuts, solo, sel, fx, ttl, nud } = structuredClone({ cuts: w.cuts, solo: w.solo, sel: w.sel, fx: w.fx, ttl: w.ttl, nud: w.nud })); if (w.date) { $('date').value = w.date; dateSet = true; } hideWork(); wasWork = ''; sync(); if (solo && w.runs) { runs = structuredClone(w.runs); list(); cutList(); fxList(); } fonts();
+}
+let doneInfo = null, outWas = '', fell = false; const FELL = GROUP.key + '-digest-out', shape = () => JSON.stringify([look(), cuts, ttl]);
+const showDone = () => { $('ex').hidden = false; $('exp2').value = 1; $('exm').textContent = doneInfo; $('save').hidden = false; };
+/* 書き出したあとに直したら、保存できるのは直す前の動画だと知らせる */
+setInterval(() => { if (busy || !outWas || $('save').hidden || shape() === outWas) return; outWas = ''; $('exm').textContent = '書き出したあとに変更がありました。反映するには、もう一度「動画を書き出す」を押してください。いま「保存する」を押すと、変更前の動画が保存されます。'; }, 700);
+const hideWork = () => { work = null; $('work').hidden = true; };
+function showWork() {
+  if (!work) return; const d = new Date(work.at); $('workm').textContent = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')} の作業（動画${work.files.length}本、できあがり ${mmss(work.len)}）が残っています。${fell ? '前回は、書き出しの途中でページが閉じたようです。続くときは、画質を「軽め」にしてみてください。' : ''}`; $('workout').hidden = !result; $('work').hidden = false;
+}
+$('workgo').onclick = async () => {
+  if (busy || !work) return; const w = work, ask1 = () => { $('worke').textContent = `前と同じ動画を選んでください：${w.files.map(f => f.name).join('、')}`; pick(false); };
+  $('worke').textContent = ''; if (!w.hands?.length || w.hands.some(h => !h)) return ask1();
+  try { const F = []; for (const h of w.hands) { if (h.queryPermission && await h.queryPermission({ mode: 'read' }) !== 'granted' && await h.requestPermission({ mode: 'read' }) !== 'granted') throw 0; const f = await h.getFile(); hands.set(f, h); F.push(f); } if (!await alike(F, w)) throw 0; $('worke').textContent = ''; await openVideos(F, false, w); } catch { $('worke').textContent = `動画を開けませんでした。もう一度「動画を選ぶ」から、前と同じ動画を選んでください：${w.files.map(f => f.name).join('、')}`; }
+};
+$('workout').onclick = () => $('save').onclick();
+$('workno').onclick = async () => { hideWork(); result = null; clearOut(); try { await tx('meta', 'readwrite', s => s.delete('work')); } catch {} };
+/* 動画を選ぶ。Chrome では場所を覚えられる選び方を使い、使えない所ではふつうの選び方にする */
+const canPick = () => { try { return !!window.showOpenFilePicker && self === top; } catch { return false; } };
+async function pick(more) {
+  if (busy) return; if (!canPick()) return void $(more ? 'fv2' : 'fv').click();
+  let H; try { H = await showOpenFilePicker({ multiple: true, types: [{ description: '動画', accept: { 'video/*': ['.mp4', '.mov', '.m4v', '.webm', '.mkv'] } }] }); } catch (e) { if (e.name !== 'AbortError') { plain = true; $(more ? 'fv2' : 'fv').click(); plain = false; } return; }
+  const F = []; for (const h of H) { try { const f = await h.getFile(); hands.set(f, h); F.push(f); } catch {} } openVideos(F, more);
+}
+let plain = false; $('fv').addEventListener('click', e => { if (e.isTrusted && !plain && canPick()) { e.preventDefault(); pick(false); } });
 
 /* ---------- 自動カット ---------- */
 const curves = new Map();
@@ -308,9 +361,9 @@ $('b5').onclick = () => skip(-5); $('f5').onclick = () => skip(5);
 addEventListener('keydown', e => { if ($('make').hidden || $('dl').open || !cuts.length || busy || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.id === 'strip') return; if (e.code === 'Space') { if (!pad && e.target.tagName !== 'BODY') return; e.preventDefault(); if (e.repeat) return; if (e.target.tagName !== 'BODY') e.target.blur(); if (pad && playing) pad.tap(); else $('play').click(); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); skip(e.key === 'ArrowLeft' ? -5 : 5); } });
 $('add').onclick = () => { const t = T; if (!solo) { const [i, st] = cutAt(t), c = cuts[i], q = t - st + c.in; if (q - c.in < .5 || c.out - q < .5) return void ($('rn').hidden = false, $('rn').textContent = '曲の境目にしたい位置まで動画を進めてから押してください。'); change(() => { cuts.splice(i + 1, 0, { ...c, in: q, song: null }); c.out = q; sel = i + 1; }); return; } if (t < .5 || runs.some(r => Math.abs(r.t - t) < .5)) return void ($('rn').hidden = false, $('rn').textContent = '曲の境目にしたい位置まで動画を進めてから押してください。'); const i = runs.filter(r => r.t < t).length; runs.splice(i, 0, { t, id: null, segs: [{ t, off: null }], nudge: 0 }); list(); paint(); };
 $('again').onclick = async () => { pause(); lock(true); try { for (const [i, S] of srcs.entries()) { S.segs = ends(await recog(S, p => an('曲を判別しています', (i + p) / srcs.length)), S.dur); S.man = {}; S.guess = null; } cuts.forEach(c => delete c.song); sync(); told(); } catch (e) { $('ver').textContent = e.message; } lock(false); paint(); };
-$('fv').onchange = e => { const f = [...e.target.files]; e.target.value = ''; openVideos(f); }; $('addf').onclick = () => $('fv2').click(); $('fv2').onchange = e => { const f = [...e.target.files]; e.target.value = ''; openVideos(f, true); };
+$('fv').onchange = e => { const f = [...e.target.files]; e.target.value = ''; openVideos(f); }; $('addf').onclick = () => pick(true); $('fv2').onchange = e => { const f = [...e.target.files]; e.target.value = ''; openVideos(f, true); };
 const drop = (el, fn) => { el.ondragover = e => { e.preventDefault(); el.classList.add('on'); }; el.ondragleave = () => el.classList.remove('on'); el.ondrop = e => { e.preventDefault(); el.classList.remove('on'); fn([...e.dataTransfer.files]); }; };
-drop($('dv'), f => openVideos(f));
+drop($('dv'), f => openVideos(f)); { const el = $('dv'); el.ondrop = async e => { e.preventDefault(); el.classList.remove('on'); const F = [...e.dataTransfer.files], H = [...e.dataTransfer.items].filter(i => i.kind === 'file').map(i => i.getAsFileSystemHandle?.()); try { for (const h of await Promise.all(H)) if (h?.kind === 'file') { const g = await h.getFile(), f = F.find(x => fkey(x) === fkey(g)); if (f) hands.set(f, h); } } catch {} openVideos(F); }; }
 
 /* ---------- 書き出し ---------- */
 let stop = false, result = null;
@@ -322,31 +375,66 @@ async function mix(D) {
     const s = c.createBufferSource(), g = c.createGain(), t = st[i] - (k.in - a), e = st[i] + k.out - k.in, G = srcs.length > 1 ? S.gain : 1; s.buffer = buf; s.connect(g); g.connect(c.destination); const f = i ? st[i] - X : 0; g.gain.setValueAtTime(0, 0); g.gain.setValueAtTime(0, Math.max(0, f)); g.gain.linearRampToValueAtTime(G, f + 2 * X); const last = i === cuts.length - 1, w = last ? .5 : 2 * X, z = last ? e : e + X; g.gain.setValueAtTime(G, Math.max(f + 2 * X, z - w)); g.gain.linearRampToValueAtTime(0, z); s.start(Math.max(0, t), Math.max(0, -t)); if (stop) throw Error('stop'); }
   const o = await c.startRendering(); let p = 0; for (let q = 0; q < 2; q++) for (const v of o.getChannelData(q)) p = Math.max(p, Math.abs(v)); if (p > .97) for (let q = 0; q < 2; q++) { const d = o.getChannelData(q); for (let i = 0; i < d.length; i++) d[i] *= .97 / p; } return o;
 }
-$('exp').onclick = async () => {
-  if (runs.some(r => !titleOf(r))) return void ($('eer').textContent = '曲名が決まっていない所があります。「セットリスト」で曲を選ぶか、曲名を入力してください。');
-  pause(); lock(true); stop = false; result = null; $('eer').textContent = ''; $('save').hidden = true; $('exp').hidden = true; $('stop').hidden = false; $('ex').hidden = false; $('exp2').value = 0; $('exm').textContent = '音をつないでいます'; let out; const t0 = performance.now(), st = look();
+/* スマホは使えるメモリが少ない。書き出しのあいだは、再生用に開いている動画を閉じておく */
+const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1; let dozing = false;
+const doze = () => { if (!phone) return; dozing = true; srcs.forEach(({ el }) => { el.pause(); el.onseeked = null; el.removeAttribute('src'); el.load(); }); };
+const rouse = async () => { if (!dozing) return; dozing = false; await Promise.all(srcs.map(({ el, url }) => late(new Promise(r => { el.onloadeddata = r; el.src = url; el.load(); setTimeout(() => { if (el.readyState < 2) { el.muted = true; el.play().then(() => el.pause()).catch(() => {}).finally(() => { el.muted = false; }); } }, 1200); }), 12000, 'x').catch(() => {}))); };
+/* 書き出し先。できた分から順にパソコンの一時置き場へ書き、メモリにためない（長い動画や4Kで、タブごと落ちるのを防ぐ）。使えない所ではメモリに置く */
+const OUT = GROUP.key + '-digest-out-'; let outNow = null;
+async function clearOut(keepName) { try { const d = await navigator.storage.getDirectory(), old = []; for await (const n of d.keys()) if (n.startsWith(OUT) && n !== keepName) old.push(n); for (const n of old) await d.removeEntry(n).catch(() => {}); } catch {} }
+async function target(need) {
+/* 一時置き場が使えないとき: 小さなかたまり（Blob）に分けて持つ。大きくなると Chrome が自動でディスクへ逃がす */
+  const mem = () => { let P = []; const w = new WritableStream({ write({ data, position: a }) { const e = a + data.byteLength, b = new Blob([data]), N = []; for (const p of P) { const pe = p.a + p.b.size; if (pe <= a || p.a >= e) { N.push(p); continue; } if (p.a < a) N.push({ a: p.a, b: p.b.slice(0, a - p.a) }); if (pe > e) N.push({ a: e, b: p.b.slice(e - p.a) }); } N.push({ a, b }); P = N; } }); return { t: new MB.StreamTarget(w, { chunked: true, chunkSize: 4 * 2 ** 20 }), done: () => { P.sort((x, y) => x.a - y.a); const o = []; let at = 0; for (const p of P) { if (p.a > at) o.push(new Uint8Array(p.a - at)); o.push(p.b); at = p.a + p.b.size; } return new Blob(o, { type: 'video/mp4' }); } }; };
+  try { result = null; await clearOut(); const e = await navigator.storage.estimate(); if (e.quota - e.usage < need * 1.15) throw Error('quota'); const d = await navigator.storage.getDirectory(), n = OUT + Date.now() + '.mp4', h = await d.getFileHandle(n, { create: true }), w = await h.createWritable(); outNow = n;
+    return { t: new MB.StreamTarget(w, { chunked: true, chunkSize: 4 * 2 ** 20 }), done: async () => { const f = await h.getFile(); return new File([f], n, { type: 'video/mp4' }); } }; }
+  catch (e) { if (e.message === 'quota') throw Error(`保存に使う場所の空きが足りません（約${(need / 1e9).toFixed(1)}GB必要です）。パソコンの空きを増やすか、画質を下げてください`); return mem(); }
+}
+/* 映像を先頭から順に読む。seek のときは、再生用の画面を1コマずつ送って読む（遅いが、読めない動画に強い） */
+async function* frames(S, times, seek) {
+  if (!seek) { try { yield* guard(new MB.VideoSampleSink(S.v).samplesAtTimestamps(times), 30000, 'x'); } catch (e) { throw Object.assign(Error(`「${S.name}」の映像を途中で読めなくなりました`), { read: true, by: e }); } return; }
+  await rouse(); const el = S.el, f = { draw: (x, ...k) => x.drawImage(el, ...k), close() {} }; el.pause(); for (const t of times) { if (Math.abs(el.currentTime - t) > .004) await late(new Promise((r, j) => { el.onseeked = r; el.onerror = () => j(Error(`「${S.name}」の映像を読めませんでした`)); el.currentTime = t; }), 20000, `「${S.name}」の映像を読めませんでした。mp4（H.264）で書き出し直すと使えます`); yield f; } el.onseeked = el.onerror = null;
+}
+async function render({ k, rate, hw, seek }, st, note) {
+  const t0 = performance.now(); let out; const say = m => { $('exm').textContent = note + m; };
   try {
-    let [k, rate] = { max: [2, 45e6], high: [1, 20e6], std: [1, 8e6] }[$('q').value] || [1, 20e6]; if (!await MB.canEncodeVideo('avc', { width: W * k, height: H * k, bitrate: rate })) { if (k > 1 && await MB.canEncodeVideo('avc', { width: W, height: H, bitrate: 20e6 })) { k = 1; rate = 20e6; $('eer').textContent = 'このパソコンでは4Kで書き出せないため、高画質（1080×1350）で書き出します。'; } else rate = 8e6; } await scale(k);
-    const D = total(), N = Math.floor(D * FPS + 1e-6), crop = $('crop').checked, S0 = srcs[cuts[0].s], whole = cuts.length === 1 && cuts[0].in === 0 && cuts[0].out >= S0.dur - .001; out = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new MB.BufferTarget() });
-    const vs = new MB.CanvasSource(cv, { codec: 'avc', bitrate: rate, keyFrameInterval: 2, latencyMode: 'quality' }); out.addVideoTrack(vs, { frameRate: FPS }); let sound = async () => {};
-    if (whole && S0.a?.codec === 'aac') { /* 1本をそのまま使うときは、音も元のまま写す */ const as = new MB.EncodedAudioPacketSource('aac'); out.addAudioTrack(as); const cfg = await S0.a.getDecoderConfig(), it = new MB.EncodedPacketSink(S0.a).packets(); let pk = await it.next(), first = true; sound = async u => { while (!pk.done) { const x = pk.value; if (x.timestamp > u) return; if (x.timestamp >= 0 && x.timestamp < D) { await as.add(x, first ? { decoderConfig: cfg } : undefined); first = false; } pk = await it.next(); } }; }
-    else if (cuts.some(c => srcs[c.s].a)) { const m = await mix(D), codec = await MB.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 256000 }) ? 'aac' : 'opus', as = new MB.AudioBufferSource({ codec, bitrate: 256000 }); out.addAudioTrack(as); let p = 0; sound = async u => { while (p < m.length && p / 48000 <= u) { const n = Math.min(24000, m.length - p), b = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: 48000 }); for (let q = 0; q < 2; q++) b.copyToChannel(m.getChannelData(q).subarray(p, p + n), q); await as.add(b); p += n; } }; }
+    await scale(k); say('音をつないでいます'); const enc = hw ? { hardwareAcceleration: hw } : {};
+    const D = total(), N = Math.floor(D * FPS + 1e-6), crop = $('crop').checked, S0 = srcs[cuts[0].s], whole = cuts.length === 1 && cuts[0].in === 0 && cuts[0].out >= S0.dur - .001, tg = await target((rate + 256e3) / 8 * D); out = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'reserve' }), target: tg.t });
+    const vs = new MB.CanvasSource(cv, { codec: 'avc', bitrate: rate, keyFrameInterval: 2, latencyMode: 'quality', ...enc }), am = { maximumPacketCount: Math.ceil(D * 420) + 400 }; out.addVideoTrack(vs, { frameRate: FPS, maximumPacketCount: N + 60 }); let sound = async () => {};
+    if (whole && S0.a?.codec === 'aac') { /* 1本をそのまま使うときは、音も元のまま写す */ const as = new MB.EncodedAudioPacketSource('aac'); out.addAudioTrack(as, am); const cfg = await S0.a.getDecoderConfig(), it = new MB.EncodedPacketSink(S0.a).packets(); let pk = await it.next(), first = true; sound = async u => { while (!pk.done) { const x = pk.value; if (x.timestamp > u) return; if (x.timestamp >= 0 && x.timestamp < D) { await as.add(x, first ? { decoderConfig: cfg } : undefined); first = false; } pk = await it.next(); } }; }
+    else if (cuts.some(c => srcs[c.s].a)) { const m = await mix(D), codec = await MB.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 256000 }) ? 'aac' : 'opus', as = new MB.AudioBufferSource({ codec, bitrate: 256000 }); out.addAudioTrack(as, am); let p = 0; sound = async u => { while (p < m.length && p / 48000 <= u) { const n = Math.min(24000, m.length - p), b = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: 48000 }); for (let q = 0; q < 2; q++) b.copyToChannel(m.getChannelData(q).subarray(p, p + n), q); await as.add(b); p += n; } }; }
     await out.start(); let i = 0; const ss = starts();
     for (const [ci, c] of cuts.entries()) {
       const S = srcs[c.s], e = ci === cuts.length - 1 ? N : Math.min(N, Math.ceil((ss[ci] + c.out - c.in) * FPS - 1e-6)), times = []; for (let k = i; k < e; k++) times.push(Math.min(S.dur - .001, Math.max(0, c.in + k / FPS - ss[ci]))); const K = cropOf(S.w, S.h, crop); let last = null, j = 0;
-      for await (const f of guard(new MB.VideoSampleSink(S.v).samplesAtTimestamps(times), 30000, 'この動画の映像を最後まで読めませんでした。mp4（H.264）で書き出し直すと使えます')) {
-        if (stop) throw Error('stop'); if (f) { last?.close(); last = f; } const t = i / FPS, p = Math.min(S.n - 1, Math.floor(times[j++] * FPS)); T = t; draw(t, D, (x, a, b, w, h) => { if (last) last.draw(x, ...K, a, b, w, h); }, S.bars.subarray(p * NB, p * NB + NB), st); await vs.add(t, 1 / FPS); await sound(t + .5);
-        if (++i % 15 === 0) { const p = i / N, left = (performance.now() - t0) / p * (1 - p) / 1000; $('exp2').value = p; $('exm').textContent = `書き出し中 ${Math.round(p * 100)}%（残り およそ${left > 90 ? Math.round(left / 60) + '分' : Math.max(1, Math.round(left)) + '秒'}）`; await new Promise(r => setTimeout(r)); }
-      } last?.close();
+      try { for await (const f of frames(S, times, seek)) {
+        if (stop) throw Error('stop'); if (f && f !== last) { last?.close(); last = f; } const t = i / FPS, p = Math.min(S.n - 1, Math.floor(times[j++] * FPS)); T = t; draw(t, D, (x, a, b, w, h) => { if (last) last.draw(x, ...K, a, b, w, h); }, S.bars.subarray(p * NB, p * NB + NB), st); await late(vs.add(t, 1 / FPS), 60000, '動画への変換が止まりました'); await sound(t + .5);
+        if (++i % 15 === 0) { const p = i / N, left = (performance.now() - t0) / p * (1 - p) / 1000; $('exp2').value = p; say(`書き出し中 ${Math.round(p * 100)}%（残り およそ${left > 90 ? Math.round(left / 60) + '分' : Math.max(1, Math.round(left)) + '秒'}）`); await new Promise(r => setTimeout(r)); }
+      } } finally { last?.close(); }
     }
-    await sound(1e9); $('exm').textContent = '仕上げています'; await out.finalize(); result = new Blob([out.target.buffer], { type: 'video/mp4' }); $('exp2').value = 1; $('exm').textContent = `できました（${W * k}×${H * k}、${mmss(D)}、${Math.round(result.size / 1e6)}MB）。「保存する」を押してください。`; $('save').hidden = false;
-  } catch (e) { try { await out?.cancel(); } catch {} $('ex').hidden = true; $('eer').textContent = e.message === 'stop' ? '書き出しを中止しました。' : '書き出せませんでした：' + (e.message || e); }
-  await scale(1); $('stop').hidden = true; $('exp').hidden = false; lock(false); go(0);
+    await sound(1e9); say('仕上げています'); await out.finalize(); result = await tg.done(); return D;
+  } catch (e) { try { await late(out?.cancel() ?? Promise.resolve(), 5000, 'x'); } catch {} await clearOut(); throw e; }
+}
+addEventListener('beforeunload', e => { if (outing) e.preventDefault(); }); let outing = false;
+$('exp').onclick = async () => {
+  if (runs.some(r => !titleOf(r))) return void ($('eer').textContent = '曲名が決まっていない所があります。「セットリスト」で曲を選ぶか、曲名を入力してください。');
+  pause(); await keepWork(); lock(true); stop = false; result = null; outing = true; try { localStorage.setItem(FELL, '1'); } catch {} doneInfo = null; outWas = ''; $('eer').textContent = ''; $('save').hidden = true; $('exp').hidden = true; $('stop').hidden = false; $('ex').hidden = false; $('exp2').value = 0; $('exm').textContent = '準備しています'; const st = look(), at0 = T; let wake = null; try { wake = await navigator.wakeLock.request('screen'); } catch {}
+  doze(); const why = []; try {
+    let [k, rate] = { max: [2, 45e6], high: [1, 20e6], std: [1, 8e6] }[$('q').value] || [1, 20e6], msg = ''; const ok = o => MB.canEncodeVideo('avc', { width: W * o.k, height: H * o.k, bitrate: o.rate, ...(o.hw ? { hardwareAcceleration: o.hw } : {}) }).catch(() => false);
+    /* 失敗したら、変換のしかたと画質を変えて試し直す */
+    const plan = [{ k, rate }, { k: 1, rate: Math.min(rate, 20e6), hw: 'prefer-software' }, { k: 1, rate: 8e6 }], can = []; for (const o of plan) can.push(await ok(o)); let seek = false, done = false;
+    for (const [i, o] of plan.entries()) { if (!can[i] && !(i === 2 && !why.length)) continue; if (k > o.k) msg = 'このパソコンでは4Kで書き出せなかったため、高画質（1080×1350）にしました。'; if (o.rate < Math.min(rate, 20e6)) msg = '元の画質では書き出せなかったため、軽めの画質にしました。';
+      try { $('exp2').value = 0; const D = await render({ ...o, seek }, st, why.length ? `設定を変えて、もう一度試しています（${why.length + 1}回目）　` : ''); doneInfo = `できました（${W * o.k}×${H * o.k}、${mmss(D)}、${Math.round(result.size / 1e6)}MB）。「保存する」を押してください。このあとも編集を続けて、何度でも書き出し直せます。`; $('eer').textContent = msg; done = true; showDone(); try { await tx('meta', 'readwrite', s => s.put({ name: result.name, size: result.size, info: doneInfo }, 'done')); } catch {} break; }
+      catch (e) { if (stop || e.message === 'stop') throw Error('stop'); why.push(e.message || String(e)); if (e.read) seek = true; if (/空きが足りません/.test(e.message)) break; } }
+    if (!done) throw Error([...new Set(why)].join(' / ') || 'このブラウザでは動画に変換できません');
+  } catch (e) { $('ex').hidden = true; $('eer').textContent = e.message === 'stop' ? '書き出しを中止しました。' : `書き出せませんでした。編集した内容はそのまま残っています。画質を「軽め」にするか、ページを開き直して「続きから再開する」を押してください。（理由：${e.message}）`; }
+  try { await wake?.release(); } catch {} outing = false; try { localStorage.removeItem(FELL); } catch {} await scale(1); await rouse(); $('stop').hidden = true; $('exp').hidden = false; lock(false); go(at0); if (!$('save').hidden) outWas = shape();
 };
 const saver = window.claude?.use ? window.claude.use('downloads') : Promise.resolve(null);
-async function save(filename, data) { const d = await saver; if (d) return d.save({ filename, data }); if (window.claude) throw Error('この画面では保存できません。ブラウザで開き直してください'); const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = filename; a.click(); }
+async function save(filename, data) { const d = await saver; if (d) return d.save({ filename, data }); if (window.claude) throw Error('この画面では保存できません。ブラウザで開き直してください');
+  /* スマホでは共有の画面を出す。「ビデオを保存」で写真アプリに入る */
+  if (phone && /mp4$/.test(filename)) try { const f = new File([data], filename, { type: 'video/mp4' }); if (navigator.canShare?.({ files: [f] })) return void await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = filename; a.click(); }
 const said = e => e?.code === 'declined' ? '保存をやめました。もう一度押すと保存できます。' : '保存できませんでした：' + (e?.message || e);
-$('save').onclick = async () => { try { $('eer').textContent = ''; await save(`digest_${($('date').value || 'live').replace(/-/g, '')}.mp4`, result); } catch (e) { $('eer').textContent = said(e); } };
+$('save').onclick = async () => { if (!result) return; try { $('eer').textContent = ''; await save(`digest_${($('date').value || 'live').replace(/-/g, '')}.mp4`, result); } catch (e) { $('eer').textContent = said(e); } };
 
 /* ---------- 曲の登録 ---------- */
 const nameOf = f => f.normalize('NFC').replace(/\.[^.]+$/, '').replace(/^\d{1,3}[_\-. ]+|^\d{6}[_\- ]+/, '').replace(/[_ \-]*(fi?na?l ?mix|for ?live|live[-_ ]?(off)?[-_ ]?\d*$|master|mao0|minus\d|m1$|inst$|base$|\d+khz|\[).*$/i, '').replace(/[_ ]+$/, '').replace(/_/g, ' ') || f;
@@ -442,7 +530,9 @@ try {
     }
     await tx('meta', 'readwrite', s => s.put(GROUP.version, 'seed'));
   } catch {}
+  try { work = await tx('meta', 'readonly', s => s.get('work')) || null; if (!work?.files?.length || !work.cuts?.length) work = null; } catch {}
+  try { fell = !!localStorage.getItem(FELL); localStorage.removeItem(FELL); const o = await tx('meta', 'readonly', s => s.get('done')); if (o && work) { const d = await navigator.storage.getDirectory(), f = await (await d.getFileHandle(o.name)).getFile(); if (f.size === o.size) { result = new File([f], o.name, { type: 'video/mp4' }); doneInfo = o.info; } } } catch {} clearOut(result?.name);
   sortSongs();
-  await Promise.all([...songs, blank].map(face)); fxTiles(); fxList(); await fonts(); grid(); paint(); needLy();
+  await Promise.all([...songs, blank].map(face)); showWork(); fxTiles(); fxList(); await fonts(); grid(); paint(); needLy();
 } catch (e) { $('ver').textContent = '準備に失敗しました：' + e.message; }
 window.__t = { get runs() { return runs; }, get songs() { return songs; }, get result() { return result; }, get cuts() { return cuts; }, get srcs() { return srcs; }, get T() { return T; }, get fx() { return fxs; }, go, chorus };
